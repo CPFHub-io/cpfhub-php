@@ -1,531 +1,166 @@
-# cpfhub/cpfhub-php: PHP SDK for CPFHub.io
+# CPFHub.io PHP SDK: Brazilian CPF lookup API
 
-🇺🇸 **English** | [🇧🇷 Português](#português)
-
-**Official PHP SDK for [CPFHub.io](https://cpfhub.io) — Brazilian CPF Lookup API**
+🇺🇸 English · [🇧🇷 Português](#-português)
 
 [![Packagist Version](https://img.shields.io/packagist/v/cpfhub/cpfhub-php)](https://packagist.org/packages/cpfhub/cpfhub-php)
-[![PHP](https://img.shields.io/packagist/php-v/cpfhub/cpfhub-php)](https://packagist.org/packages/cpfhub/cpfhub-php)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+[![CI](https://github.com/cpfhub/cpfhub-php/actions/workflows/ci.yml/badge.svg)](https://github.com/cpfhub/cpfhub-php/actions)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
----
+Official PHP client for [CPFHub.io](https://www.cpfhub.io), the Brazilian CPF lookup API:
 
-## What is CPFHub.io?
+- **Simple lookup** (`GET /cpf/{cpf}`): name, gender and birth date for a CPF. About 150 ms typical (not an SLA). 1 credit per CPF found; not found is free.
+- **Real-time Receita Federal check** (`POST /cpf/realtime`): situação cadastral (registration status), death year and official proof, straight from Receita Federal. About 1 s typical (not an SLA). 1.5 credits, only on success.
+- **Bulk** (`POST /cpf/bulk`): up to 10,000 CPFs per job (simple lookup). **Quota** (`GET /quota`): credits and plan, free.
 
-CPFHub.io is a REST API that returns name, gender, and date of birth from any Brazilian CPF number — in ~300ms, with 99.9% uptime and full LGPD compliance.
+**6,000+ companies · 30M+ CPFs · Free plan: 50 credits/month, no credit card**
 
-**10M+ CPFs queried · 1,300+ active companies · 99.9% uptime**
-
----
-
-## Installation
+## Install
 
 ```bash
 composer require cpfhub/cpfhub-php
 ```
 
----
+PHP 8.1+ with `ext-curl`. No other runtime dependencies.
 
-## Quick Start
+## Quick start
 
 ```php
 <?php
+require 'vendor/autoload.php';
 
-use CPFHub\Client;
+use Cpfhub\CpfhubClient;
 
-$client = new Client("YOUR_API_KEY");
+$client = new CpfhubClient(getenv('CPFHUB_API_KEY')); // free key: https://app.cpfhub.io
 
-$result = $client->lookup("00000000000");
-
-echo $result->name;      // "Fulano de Tal"
-echo $result->gender;    // "M"
-echo $result->birthDate; // "15/06/1990"
+$person = $client->lookup('123.456.789-09'); // punctuation is fine
+echo $person['name'];      // "Fulano de Tal"
+echo $person['gender'];    // "M"
+echo $person['birthDate']; // "15/06/1990"
 ```
 
-Get your free API key at [app.cpfhub.io](https://app.cpfhub.io) — no credit card required.
+Results are associative arrays with the API field names (`cpf`, `name`, `nameUpper`, `gender`, `birthDate`, `day`, `month`, `year`). `CpfhubClient::isValidCpf('529.982.247-25')` checks the digits locally, without a request or a credit.
 
----
+## Real-time check at Receita Federal
 
-## curl Example
+```php
+$result = $client->lookupRealtime('12345678909', '15/06/1990'); // also '15061990', '1990-06-15' or a DateTimeInterface
 
-```bash
-curl -X GET "https://api.cpfhub.io/cpf/12345678909" \
-  -H "x-api-key: YOUR_API_KEY"
+echo $result['situation']; // "REGULAR"
+var_dump($result['deathYear']); // NULL or an int, e.g. 2020
+echo $result['controlCode'] ?? ''; // proof control code, when Receita returns it
 ```
 
-**Response:**
+| `situation` | Meaning |
+|---|---|
+| `REGULAR` | In good standing (the only status with no pending issues) |
+| `PENDENTE DE REGULARIZAÇÃO` | Missing tax return or registration update |
+| `SUSPENSA` | Incorrect or incomplete registration |
+| `CANCELADA` | Registration closed |
+| `NULA` | Annulled |
+| `TITULAR FALECIDO` | Death recorded |
 
-```json
-{
-  "success": true,
-  "data": {
-    "cpf": "12345678909",
-    "name": "Fulano de Tal",
-    "nameUpper": "FULANO DE TAL",
-    "gender": "M",
-    "birthDate": "15/06/1990",
-    "day": 15,
-    "month": 6,
-    "year": 1990
-  }
+- The death year is always present: an integer or null. Null is **not** proof of life.
+- Proof fields (emission date and time, control code, `validationUrl`, `validationHtmlUrl`) are optional. `validationHtmlUrl` is a public link to personal data: keep it server-side.
+- The SDK uses a 60 s timeout for this call and **never retries automatically**. `422` (e.g. birth date mismatch), `429`, `502` and `503` are not billed, so you can retry those after a few seconds. After a timeout, don't retry blindly: the POST is not idempotent and may already have been billed. Check the quota first.
+
+## Bulk
+
+```php
+$job = $client->bulkSubmit(['11144477735', '52998224725'], 'clientes.csv');
+$status = $client->bulkWait($job['jobId']); // polls GET /cpf/bulk/{jobId}
+
+foreach ($status['cpfs'] as $row) {
+    echo $row['cpf'], ' ', $row['found'] ? $row['name'] : 'not found', PHP_EOL;
 }
 ```
 
----
+`bulkStatus($jobId)` returns the job once, without waiting.
 
-## API Reference
+Real-time has no batch: call it CPF by CPF (default limit 5/min).
 
-### `new Client(string $apiKey, array $options = [])`
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `timeout` | `int` | `10` | Request timeout in seconds |
-| `base_url` | `string` | `https://api.cpfhub.io` | API base URL |
-
-### `$client->lookup(string $cpf): CPFResult`
-
-Looks up a CPF and returns the associated identity data.
-
-Accepts CPF with or without formatting (`000.000.000-00` or `00000000000`).
-
-#### `CPFResult` properties
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `cpf` | `string` | CPF number (digits only) |
-| `name` | `string` | Full name — `"Fulano de Tal"` |
-| `nameUpper` | `string` | Full name in uppercase |
-| `gender` | `string` | `"M"` or `"F"` |
-| `birthDate` | `string` | Date of birth — `"DD/MM/YYYY"` |
-| `day` | `int` | Birth day |
-| `month` | `int` | Birth month |
-| `year` | `int` | Birth year |
-
----
-
-## Error Handling
+## Errors
 
 ```php
-<?php
-
-use CPFHub\Client;
-use CPFHub\Exceptions\CPFHubException;
-
-$client = new Client("YOUR_API_KEY");
+use Cpfhub\CpfhubException;
+use Cpfhub\NotFoundException;
+use Cpfhub\RateLimitException;
 
 try {
-    $result = $client->lookup("00000000000");
-    echo $result->name;
-} catch (CPFHubException $e) {
-    echo "Error {$e->getStatusCode()}: {$e->getMessage()}";
-    // 400 — Invalid CPF format
-    // 401 — Invalid or missing API key
-    // 404 — CPF not found
-    // 429 — Rate limit exceeded
-    // 500 — Server error
-    // 503 — Service temporarily unavailable
+    $client->lookup('12345678909');
+} catch (NotFoundException $e) {
+    echo 'Not found (not billed)';
+} catch (RateLimitException $e) {
+    echo 'Retry in ' . $e->getRetryAfter() . 's';
+} catch (CpfhubException $e) {
+    echo $e->getStatus() . ': ' . $e->getMessage();
 }
 ```
 
----
+Every API error exposes the HTTP status, the API message (Portuguese) and, on `429`, the `Retry-After` seconds. Branch on the status, not the text.
 
-## Examples
+| Status | Error | Meaning | Billed? |
+|---|---|---|---|
+| 400 | `BadRequestException` | Invalid CPF or birth date | No |
+| 401 | `AuthenticationException` | Missing or invalid API key | No |
+| 403 | `ForbiddenException` | Out of credits (plan without overage, e.g. Free) or account inactive | No |
+| 404 | `NotFoundException` | CPF not found | No |
+| 422 | `UnprocessableEntityException` | Wrong check digit; on real time, Receita refused (e.g. birth date mismatch) | No |
+| 429 | `RateLimitException` | Rate limit (default 30/min simple, 5/min real time); wait `getRetryAfter()` seconds | No |
+| 5xx | `ServerException` | Temporary failure | No |
+| — | `TimeoutException` / `ConnectionException` | Timeout / network error (`getStatus()` 0) | Real time: maybe |
 
-Check the `examples/` directory for sample usage:
+All exceptions live in the `Cpfhub` namespace and extend `Cpfhub\CpfhubException` (`getStatus()`, `getMessage()`, `getRetryAfter()`, `getResponseBody()`).
 
-- [simple_lookup.php](examples/simple_lookup.php)
-- [real_world_onboarding.php](examples/real_world_onboarding.php)
+Invalid input (a CPF without 11 digits, an unknown date format, an empty or oversized batch) throws `InvalidArgumentException` before any request.
 
-### Vanilla PHP
+Options: `new CpfhubClient($apiKey, ['timeout' => 30, 'realtime_timeout' => 60, 'base_url' => 'https://api.cpfhub.io'])`.
 
-```php
-<?php
+## Upgrading from 1.x
 
-use CPFHub\Client;
+1.x never called the API: `src/Cpfhub.php` returned fake data, and the `CPFHub\Client` class shown in the old README did not exist. 2.0.0 is a new client (`Cpfhub\CpfhubClient`) with real calls, typed exceptions, real time, bulk and quota.
 
-$client = new Client($_ENV["CPFHUB_API_KEY"], ["timeout" => 5]);
-$result = $client->lookup("00000000000");
+## Development
 
-echo $result->name;
+```bash
+composer install
+vendor/bin/phpunit
 ```
 
-### Laravel
+The tests use a fake transport and a local `php -S` server. They never call CPFHub and spend no credits.
 
-```php
-// config/services.php
-'cpfhub' => [
-    'key' => env('CPFHUB_API_KEY'),
-],
-```
+## Pricing
 
-```php
-// app/Services/CPFService.php
-use CPFHub\Client;
-
-class CPFService
-{
-    private Client $client;
-
-    public function __construct()
-    {
-        $this->client = new Client(config('services.cpfhub.key'));
-    }
-
-    public function lookup(string $cpf)
-    {
-        return $this->client->lookup($cpf);
-    }
-}
-```
-
-```php
-// In a controller
-use App\Services\CPFService;
-
-class OnboardingController extends Controller
-{
-    public function verify(Request $request, CPFService $cpf)
-    {
-        $result = $cpf->lookup($request->input('cpf'));
-        return response()->json(['name' => $result->name]);
-    }
-}
-```
-
-### Symfony
-
-```php
-// src/Service/CPFService.php
-use CPFHub\Client;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
-
-class CPFService
-{
-    private Client $client;
-
-    public function __construct(
-        #[Autowire('%env(CPFHUB_API_KEY)%')] string $apiKey
-    ) {
-        $this->client = new Client($apiKey);
-    }
-
-    public function lookup(string $cpf)
-    {
-        return $this->client->lookup($cpf);
-    }
-}
-```
-
----
-
-## Rate Limits
-
-| Plan | Limit |
-|---|---|
-| Free | 1 request every 2 seconds · 50 requests/month |
-| Pro | 1 request per second · 1,000 requests/month |
-| Corporate | Custom |
-
-The SDK automatically retries on `429` with exponential backoff (up to 3 attempts).
-
----
-
-## Plans & Pricing
-
-| Plan | Price | Included | Extra |
-|------|-------|----------|-------|
-| **Free** | R$ 0/month | 50 lookups | — |
-| **Pro** | R$ 149/month | 1,000 lookups | R$ 0,15/lookup |
-| **Corporate** | Custom | Custom | Custom |
-
-[View full pricing at cpfhub.io →](https://cpfhub.io#pricing)
-
----
-
-## Requirements
-
-- PHP 8.1+
-- `guzzlehttp/guzzle` — installed automatically
-
----
+Free: 50 credits/month, no card (SLA 95%). Pro: monthly credit tiers, e.g. R$ 149/month for 1,000 credits (SLA 99%). Corporate: custom (SLA 99.9%). Simple lookup = 1 credit, real time = 1.5 credits. [cpfhub.io/precos](https://www.cpfhub.io/precos)
 
 ## Links
 
-- [Documentation](https://cpfhub.io/documentacao)
-- [Dashboard](https://app.cpfhub.io)
-- [Status Page](https://app.cpfhub.io/status)
-- [Pricing](https://cpfhub.io#pricing)
-- [LGPD Compliance](https://cpfhub.io/lgpd)
-- [OpenAPI Specification](https://github.com/cpfhub/cpfhub-openapi/blob/main/openapi.yaml)
-- [MCP Server (AI Agents)](https://github.com/cpfhub/cpfhub-mcp)
+[Free API key](https://app.cpfhub.io) · [Docs](https://www.cpfhub.io/documentacao) · [Real-time docs](https://www.cpfhub.io/documentacao/referencia/cpf-tempo-real) · [OpenAPI](https://www.cpfhub.io/openapi.yaml) · [MCP server for AI agents](https://github.com/cpfhub/cpfhub-mcp) · [Status](https://app.cpfhub.io/status) · [Changelog](CHANGELOG.md) · suporte@cpfhub.io
 
----
+CPFHub does not offer CNPJ, address, mother's name, reverse (name → CPF) lookup or biometrics.
 
 ## License
 
-MIT © [CPFHub.io](https://cpfhub.io)
+MIT
 
 ---
 
-# Português
+## 🇧🇷 Português
 
-[🇺🇸 English](#cpfhubcpfhub-php-php-sdk-for-cpfhubio) | 🇧🇷 **Português**
+SDK oficial em PHP da [CPFHub.io](https://www.cpfhub.io), a API de consulta de CPF:
 
-**SDK PHP oficial para [CPFHub.io](https://cpfhub.io) — API de Consulta de CPF Brasileiro**
-
----
-
-## O que é o CPFHub.io?
-
-O CPFHub.io é uma API REST que retorna nome, gênero e data de nascimento de qualquer CPF brasileiro — em ~300ms, com 99,9% de uptime e total conformidade com a LGPD.
-
-**10M+ CPFs consultados · 1.300+ empresas ativas · 99,9% uptime**
-
----
-
-## Instalação
-
-```bash
-composer require cpfhub/cpfhub-php
-```
-
----
-
-## Início Rápido
+- **Consulta Simples:** nome, gênero e data de nascimento. Cerca de 150 ms (tempo típico, não é SLA). 1 crédito por CPF encontrado.
+- **Consulta em Tempo Real na Receita Federal:** situação cadastral, ano do óbito e comprovante. Cerca de 1 segundo (tempo típico, não é SLA). 1,5 crédito, só quando dá certo. Exige a data de nascimento.
+- Também tem lote (até 10.000 CPFs) e saldo.
 
 ```php
-<?php
+$client = new Cpfhub\CpfhubClient(getenv('CPFHUB_API_KEY'));
 
-use CPFHub\Client;
+$pessoa = $client->lookup('123.456.789-09');
+echo $pessoa['name'];
 
-$client = new Client("SUA_CHAVE_DE_API");
-
-$result = $client->lookup("00000000000");
-
-echo $result->name;      // "Fulano de Tal"
-echo $result->gender;    // "M"
-echo $result->birthDate; // "15/06/1990"
+$receita = $client->lookupRealtime('12345678909', '15/06/1990');
+echo $receita['situation']; // "REGULAR"
 ```
 
-Obtenha sua chave de API gratuita em [app.cpfhub.io](https://app.cpfhub.io) — sem cartão de crédito.
+O SDK não repete chamadas sozinho. Data de nascimento divergente (422), 429, 502 e 503 não são cobrados. Depois de um timeout na consulta em tempo real, confira o saldo antes de tentar de novo. Plano grátis com 50 créditos por mês, sem cartão: [app.cpfhub.io](https://app.cpfhub.io).
 
----
-
-## Exemplo curl
-
-```bash
-curl -X GET "https://api.cpfhub.io/cpf/12345678909" \
-  -H "x-api-key: SUA_CHAVE_DE_API"
-```
-
-**Resposta:**
-
-```json
-{
-  "success": true,
-  "data": {
-    "cpf": "12345678909",
-    "name": "Fulano de Tal",
-    "nameUpper": "FULANO DE TAL",
-    "gender": "M",
-    "birthDate": "15/06/1990",
-    "day": 15,
-    "month": 6,
-    "year": 1990
-  }
-}
-```
-
----
-
-## Referência da API
-
-### `new Client(string $apiKey, array $options = [])`
-
-| Opção | Tipo | Padrão | Descrição |
-|-------|------|--------|-----------|
-| `timeout` | `int` | `10` | Timeout da requisição em segundos |
-| `base_url` | `string` | `https://api.cpfhub.io` | URL base da API |
-
-### `$client->lookup(string $cpf): CPFResult`
-
-Consulta um CPF e retorna os dados de identidade associados.
-
-Aceita CPF com ou sem formatação (`000.000.000-00` ou `00000000000`).
-
-#### Propriedades de `CPFResult`
-
-| Propriedade | Tipo | Descrição |
-|-------------|------|-----------|
-| `cpf` | `string` | CPF (apenas dígitos) |
-| `name` | `string` | Nome completo — `"Fulano de Tal"` |
-| `nameUpper` | `string` | Nome completo em maiúsculas |
-| `gender` | `string` | `"M"` ou `"F"` |
-| `birthDate` | `string` | Data de nascimento — `"DD/MM/YYYY"` |
-| `day` | `int` | Dia de nascimento |
-| `month` | `int` | Mês de nascimento |
-| `year` | `int` | Ano de nascimento |
-
----
-
-## Tratamento de Erros
-
-```php
-<?php
-
-use CPFHub\Client;
-use CPFHub\Exceptions\CPFHubException;
-
-$client = new Client("SUA_CHAVE_DE_API");
-
-try {
-    $result = $client->lookup("00000000000");
-    echo $result->name;
-} catch (CPFHubException $e) {
-    echo "Erro {$e->getStatusCode()}: {$e->getMessage()}";
-    // 400 — Formato de CPF inválido
-    // 401 — Chave de API inválida ou ausente
-    // 404 — CPF não encontrado
-    // 429 — Limite de requisições excedido
-    // 500 — Erro no servidor
-    // 503 — Serviço temporariamente indisponível
-}
-```
-
----
-
-## Exemplos
-
-Veja o diretório `examples/` para exemplos de uso:
-
-- [simple_lookup.php](examples/simple_lookup.php)
-- [real_world_onboarding.php](examples/real_world_onboarding.php)
-
-### PHP puro
-
-```php
-<?php
-
-use CPFHub\Client;
-
-$client = new Client($_ENV["CPFHUB_API_KEY"], ["timeout" => 5]);
-$result = $client->lookup("00000000000");
-
-echo $result->name;
-```
-
-### Laravel
-
-```php
-// config/services.php
-'cpfhub' => [
-    'key' => env('CPFHUB_API_KEY'),
-],
-```
-
-```php
-// app/Services/CPFService.php
-use CPFHub\Client;
-
-class CPFService
-{
-    private Client $client;
-
-    public function __construct()
-    {
-        $this->client = new Client(config('services.cpfhub.key'));
-    }
-
-    public function lookup(string $cpf)
-    {
-        return $this->client->lookup($cpf);
-    }
-}
-```
-
-```php
-// Em um controller
-use App\Services\CPFService;
-
-class OnboardingController extends Controller
-{
-    public function verify(Request $request, CPFService $cpf)
-    {
-        $result = $cpf->lookup($request->input('cpf'));
-        return response()->json(['name' => $result->name]);
-    }
-}
-```
-
-### Symfony
-
-```php
-// src/Service/CPFService.php
-use CPFHub\Client;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
-
-class CPFService
-{
-    private Client $client;
-
-    public function __construct(
-        #[Autowire('%env(CPFHUB_API_KEY)%')] string $apiKey
-    ) {
-        $this->client = new Client($apiKey);
-    }
-
-    public function lookup(string $cpf)
-    {
-        return $this->client->lookup($cpf);
-    }
-}
-```
-
----
-
-## Limites de Requisição
-
-| Plano | Limite |
-|---|---|
-| Gratuito | 1 requisição a cada 2 segundos · 50 requisições/mês |
-| Pro | 1 requisição por segundo · 1.000 requisições/mês |
-| Corporativo | Personalizado |
-
-O SDK faz retry automático no erro `429` com backoff exponencial (até 3 tentativas).
-
----
-
-## Planos e Preços
-
-| Plano | Preço | Incluído | Extra |
-|-------|-------|----------|-------|
-| **Gratuito** | R$ 0/mês | 50 consultas | — |
-| **Pro** | R$ 149/mês | 1.000 consultas | R$ 0,15/consulta |
-| **Corporativo** | Personalizado | Personalizado | Personalizado |
-
-[Ver preços completos em cpfhub.io →](https://cpfhub.io#pricing)
-
----
-
-## Requisitos
-
-- PHP 8.1+
-- `guzzlehttp/guzzle` — instalado automaticamente
-
----
-
-## Links
-
-- [Documentação](https://cpfhub.io/documentacao)
-- [Dashboard](https://app.cpfhub.io)
-- [Página de Status](https://app.cpfhub.io/status)
-- [Preços](https://cpfhub.io#pricing)
-- [Conformidade LGPD](https://cpfhub.io/lgpd)
-- [Especificação OpenAPI](https://github.com/cpfhub/cpfhub-openapi/blob/main/openapi.yaml)
-- [Servidor MCP (Agentes de IA)](https://github.com/cpfhub/cpfhub-mcp)
-
----
-
-## Licença
-
-MIT © [CPFHub.io](https://cpfhub.io)
