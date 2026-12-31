@@ -266,4 +266,10 @@ PHP);
             @unlink($router);
         }
     }
+
+    public function testRedirectIsAnError(): void
+    {
+        $this->expectException(CpfhubException::class);
+        $this->client([['status' => 302, 'headers' => ['Location' => 'https://example.com']]])->lookup('12345678909');
+    }
 }
