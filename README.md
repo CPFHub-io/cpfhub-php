@@ -3,22 +3,24 @@
 🇺🇸 English · [🇧🇷 Português](#-português)
 
 [![Packagist Version](https://img.shields.io/packagist/v/cpfhub/cpfhub-php)](https://packagist.org/packages/cpfhub/cpfhub-php)
-[![CI](https://github.com/cpfhub/cpfhub-php/actions/workflows/ci.yml/badge.svg)](https://github.com/cpfhub/cpfhub-php/actions)
+[![CI](https://github.com/CPFHub-io/cpfhub-php/actions/workflows/ci.yml/badge.svg)](https://github.com/CPFHub-io/cpfhub-php/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Official PHP client for [CPFHub.io](https://www.cpfhub.io), the Brazilian CPF lookup API:
 
-- **Simple lookup** (`GET /cpf/{cpf}`): name, gender and birth date for a CPF. About 150 ms typical (not an SLA). 1 credit per CPF found; not found is free.
-- **Real-time Receita Federal check** (`POST /cpf/realtime`): situação cadastral (registration status), death year and official proof, straight from Receita Federal. About 1 s typical (not an SLA). 1.5 credits, only on success.
+- **Simple lookup** (`GET /cpf/{cpf}`): name, gender and birth date for a CPF. 1 credit per CPF found; not found is free.
+- **Real-time Receita Federal check** (`POST /cpf/realtime`): situação cadastral (registration status), death year and official proof, straight from Receita Federal. 1.5 credits, only on success.
 - **Bulk** (`POST /cpf/bulk`): up to 10,000 CPFs per job (simple lookup). **Quota** (`GET /quota`): credits and plan, free.
 
-**6,000+ companies · 30M+ CPFs · Free plan: 50 credits/month, no credit card**
+**10,000+ companies · 50M+ validations · Free plan: 50 credits/month, no credit card**
 
 ## Install
 
 ```bash
 composer require cpfhub/cpfhub-php
 ```
+
+> **Version 2.0.0, documented here, is not on Packagist yet.** The package is not available there yet. Until the release, [call the API over HTTP](https://www.cpfhub.io/en/documentation/getting-started).
 
 PHP 8.1+ with `ext-curl`. No other runtime dependencies.
 
@@ -76,7 +78,7 @@ foreach ($status['cpfs'] as $row) {
 
 `bulkStatus($jobId)` returns the job once, without waiting.
 
-Real-time has no batch: call it CPF by CPF (default limit 5/min).
+This SDK has no method for the real-time batch yet: call `POST /cpf/bulk/realtime` over HTTP.
 
 ## Errors
 
@@ -134,9 +136,9 @@ Free: 50 credits/month, no card (SLA 95%). Pro: monthly credit tiers, e.g. R$ 14
 
 ## Links
 
-[Free API key](https://app.cpfhub.io) · [Docs](https://www.cpfhub.io/documentacao) · [Real-time docs](https://www.cpfhub.io/documentacao/referencia/cpf-tempo-real) · [OpenAPI](https://www.cpfhub.io/openapi.yaml) · [MCP server for AI agents](https://github.com/cpfhub/cpfhub-mcp) · [Status](https://app.cpfhub.io/status) · [Changelog](CHANGELOG.md) · suporte@cpfhub.io
+[Free API key](https://app.cpfhub.io) · [Docs](https://www.cpfhub.io/documentacao) · [Real-time docs](https://www.cpfhub.io/documentacao/referencia/cpf-tempo-real) · [OpenAPI](https://www.cpfhub.io/openapi.yaml) · [MCP server for AI agents](https://github.com/CPFHub-io/cpfhub-mcp) · [Status](https://app.cpfhub.io/status) · [Changelog](CHANGELOG.md) · suporte@cpfhub.io
 
-CPFHub does not offer CNPJ, address, mother's name, reverse (name → CPF) lookup or biometrics.
+This package covers CPF only. For CNPJ lookup and identity verification, use the [REST API](https://www.cpfhub.io/en/documentation/getting-started) with the same key.
 
 ## License
 
@@ -148,8 +150,8 @@ MIT
 
 SDK oficial em PHP da [CPFHub.io](https://www.cpfhub.io), a API de consulta de CPF:
 
-- **Consulta Simples:** nome, gênero e data de nascimento. Cerca de 150 ms (tempo típico, não é SLA). 1 crédito por CPF encontrado.
-- **Consulta em Tempo Real na Receita Federal:** situação cadastral, ano do óbito e comprovante. Cerca de 1 segundo (tempo típico, não é SLA). 1,5 crédito, só quando dá certo. Exige a data de nascimento.
+- **Consulta Simples:** nome, gênero e data de nascimento. 1 crédito por CPF encontrado.
+- **Consulta em Tempo Real na Receita Federal:** situação cadastral, ano do óbito e comprovante. 1,5 crédito, só quando dá certo. Exige a data de nascimento.
 - Também tem lote (até 10.000 CPFs) e saldo.
 
 ```php

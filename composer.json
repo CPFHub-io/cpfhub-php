@@ -6,8 +6,8 @@
     "keywords": ["cpf", "cpf-api", "api-cpf", "consulta-cpf", "cpf-lookup", "situacao-cadastral", "receita-federal", "brazil", "brasil", "cpfhub", "sdk"],
     "homepage": "https://www.cpfhub.io",
     "support": {
-        "issues": "https://github.com/cpfhub/cpfhub-php/issues",
-        "source": "https://github.com/cpfhub/cpfhub-php",
+        "issues": "https://github.com/CPFHub-io/cpfhub-php/issues",
+        "source": "https://github.com/CPFHub-io/cpfhub-php",
         "docs": "https://www.cpfhub.io/documentacao",
         "email": "suporte@cpfhub.io"
     },
