@@ -132,7 +132,7 @@ final class CpfhubClient
      *
      * @return array<string, mixed>
      */
-    public function bulkWait(string $jobId, float $interval = 2.0, float $maxWait = 600.0): array
+    public function bulkWait(string $jobId, float $interval = 5.0, float $maxWait = 600.0): array
     {
         $deadline = microtime(true) + $maxWait;
         while (true) {
