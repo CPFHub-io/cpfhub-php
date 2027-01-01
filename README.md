@@ -40,7 +40,7 @@ echo $person['gender'];    // "M"
 echo $person['birthDate']; // "15/06/1990"
 ```
 
-Results are associative arrays with the API field names (`cpf`, `name`, `nameUpper`, `gender`, `birthDate`, `day`, `month`, `year`). `CpfhubClient::isValidCpf('529.982.247-25')` checks the digits locally, without a request or a credit.
+Results are associative arrays with the API field names (`cpf`, `name`, `nameUpper`, `gender`, `birthDate`, `day`, `month`, `year`). `CpfhubClient::isValidCpf('123.456.789-09')` checks the digits locally, without a request or a credit.
 
 ## Real-time check at Receita Federal
 
@@ -68,7 +68,7 @@ echo $result['controlCode'] ?? ''; // proof control code, when Receita returns i
 ## Bulk
 
 ```php
-$job = $client->bulkSubmit(['11144477735', '52998224725'], 'clientes.csv');
+$job = $client->bulkSubmit(['12345678909', '11144477735'], 'customers.csv');
 $status = $client->bulkWait($job['jobId']); // polls GET /cpf/bulk/{jobId}
 
 foreach ($status['cpfs'] as $row) {
