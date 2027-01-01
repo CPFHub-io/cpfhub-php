@@ -16,7 +16,7 @@ final class CpfhubClient
     public const BASE_URL = 'https://api.cpfhub.io';
     /** Seconds. Simple lookup, bulk and quota. */
     public const DEFAULT_TIMEOUT = 30.0;
-    /** Seconds. Real-time lookup (Receita Federal answers in about 1 s, but it can take longer). */
+    /** Seconds. Real-time lookup (can take tens of seconds). */
     public const DEFAULT_REALTIME_TIMEOUT = 60.0;
     public const MAX_BULK_CPFS = 10000;
 
@@ -50,18 +50,18 @@ final class CpfhubClient
 
     /**
      * Consulta Simples (GET /cpf/{cpf}): name, gender and birth date.
-     * About 150 ms typical (not an SLA). 1 credit when found; NotFoundException (404) is free.
+     * 1 credit when found; NotFoundException (404) is free.
      *
      * @return array<string, mixed> cpf, name, nameUpper, gender, birthDate, day, month, year
      */
-    public function lookup(string $cpf): array
+    public function lookup(#[\SensitiveParameter] string $cpf): array
     {
         return $this->request('GET', '/cpf/' . self::normalizeCpf($cpf), null, $this->timeout);
     }
 
     /**
      * Consulta em Tempo Real at Receita Federal (POST /cpf/realtime).
-     * About 1 s typical (not an SLA); default timeout 60 s. 1.5 credits, only on HTTP 200.
+     * Default timeout 60 s. 1.5 credits, only on HTTP 200.
      * Never retried automatically: the POST is not idempotent.
      *
      * 'deathYear' is always present: int or null. null is NOT proof of life.
@@ -70,7 +70,7 @@ final class CpfhubClient
      * @return array<string, mixed> cpf, name, birthDate, deathYear, situation and optional
      *   emissionDate, emissionTime, controlCode, validationUrl, validationHtmlUrl
      */
-    public function lookupRealtime(string $cpf, $birthDate): array
+    public function lookupRealtime(#[\SensitiveParameter] string $cpf, #[\SensitiveParameter] $birthDate): array
     {
         $body = ['cpf' => self::normalizeCpf($cpf), 'birthDate' => self::normalizeBirthDate($birthDate)];
         $data = $this->request('POST', '/cpf/realtime', $body, $this->realtimeTimeout, true);
@@ -234,7 +234,7 @@ final class CpfhubClient
             }
         }
 
-        if ($status >= 400) {
+        if ($status < 200 || $status > 299) {
             $retryAfter = null;
             $ra = self::header($res['headers'] ?? [], 'retry-after');
             if ($ra !== null && ctype_digit(trim($ra))) {
